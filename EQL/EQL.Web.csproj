@@ -7,6 +7,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <None Remove="App_Data\eql.db" />
+    <None Remove="App_Data\eql.db-shm" />
+    <None Remove="App_Data\eql.db-wal" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Folder Include="App_Data\" />
   </ItemGroup>
 
