@@ -127,5 +127,97 @@ namespace EQL.Services
             }
             return picks;
         }
+
+        // ---------------- pets ----------------
+
+        public record PetPick(string Slot, Item Item, int Tier, double Score);
+
+        public record PetResult(
+            int SlotCount,                 // pet inventory slots for this class trio
+            List<PetPick> Owned,           // best use of owned items the character isn't wearing
+            List<PetPick> Best);           // best obtainable items for the pet
+
+        /// Picks up to SlotCount items for the pet. Owned items already chosen for the character
+        /// (playerResults) aren't reused. The pet can use items its own classes (petClasses) or the
+        /// character's classes can use, one item per slot like a player (two ears, wrists, fingers).
+        public static PetResult BuildPet(
+            IEnumerable<(Item Item, int Tier, int Count)> owned,
+            IEnumerable<Item> allItems,
+            IReadOnlyCollection<string> playerClasses,
+            IReadOnlyCollection<string> petClasses,
+            IReadOnlyDictionary<string, double> petWeights,
+            bool petDualWields,
+            IEnumerable<SlotResult> playerResults)
+        {
+            int slots = GameRules.PetSlotCount(playerClasses);
+            if (slots == 0) return new PetResult(0, new(), new());
+
+            var canUse = playerClasses.Concat(petClasses).Distinct().ToList();
+
+            // Owned copies left after dressing the character.
+            var usedByPlayer = playerResults.Where(r => r.Owned is not null)
+                .GroupBy(r => (r.Owned!.Item.Id, r.Owned.Tier))
+                .ToDictionary(g => g.Key, g => g.Count());
+            var ownedPool = owned
+                .Select(o => new Candidate
+                {
+                    Item = o.Item, Tier = o.Tier,
+                    Uses = Math.Max(1, o.Count) - usedByPlayer.GetValueOrDefault((o.Item.Id, o.Tier)),
+                    Tokens = GameRules.SlotTokens(o.Item.Slot),
+                })
+                .Where(c => c.Uses > 0 && c.Tokens.Count > 0 && GameRules.CanUseAny(c.Item.Class, canUse))
+                .ToList();
+
+            var bestPool = allItems
+                .Where(i => GameRules.CanUseAny(i.Class, canUse) && !GameRules.IsTemporary(i))
+                .Select(i => new Candidate { Item = i, Tier = 0, Uses = GameRules.IsLore(i) ? 1 : 2, Tokens = GameRules.SlotTokens(i.Slot) })
+                .Where(c => c.Tokens.Count > 0)
+                .ToList();
+
+            return new PetResult(slots,
+                AssignPet(ownedPool, slots, petWeights, petDualWields),
+                AssignPet(bestPool, slots, petWeights, petDualWields));
+        }
+
+        /// Greedy: repeatedly give the pet the single item that adds the most, until its slots are full.
+        private static List<PetPick> AssignPet(List<Candidate> pool, int slotCount, IReadOnlyDictionary<string, double> w, bool dualWields)
+        {
+            // Same slots as a player, minus the EQ Legends "Any" slots.
+            var open = GameRules.EquipSlots.Where(s => s.Token != GameRules.AnyToken).ToList();
+            var picks = new List<PetPick>();
+            int haste = 0;
+
+            static bool IsWeapon(Item i) => i.Dmg is > 0 && i.Delay is > 0;
+
+            while (picks.Count < slotCount)
+            {
+                Candidate? bestC = null; (string Slot, string Token) bestSlot = ("", ""); double bestScore = 0;
+                foreach (var c in pool.Where(c => c.Uses > 0))
+                {
+                    foreach (var slot in open.Where(s => c.Tokens.Contains(s.Token)))
+                    {
+                        bool weaponSlot = slot.Token is "PRIMARY" or "SECONDARY";   // pets don't use ranged attacks
+                        if (slot.Token == "PRIMARY" && GameRules.IsTwoHanded(c.Item) && !open.Any(o => o.Token == "SECONDARY")) continue;
+                        if (slot.Token == "SECONDARY" && (GameRules.IsTwoHanded(c.Item) ||
+                            (IsWeapon(c.Item) && !dualWields) ||
+                            picks.Any(p => p.Slot == "Primary" && GameRules.IsTwoHanded(p.Item)))) continue;
+                        double score = GameRules.PetScore(c.Item, c.Tier, w, weaponSlot, haste);
+                        if (score > bestScore) { bestScore = score; bestC = c; bestSlot = slot; }
+                    }
+                }
+                if (bestC is null) break;
+
+                bestC.Uses--;
+                picks.Add(new PetPick(bestSlot.Slot, bestC.Item, bestC.Tier, bestScore));
+                haste = Math.Max(haste, bestC.Item.Haste ?? 0);
+                open.Remove(bestSlot);
+                if (bestSlot.Token == "PRIMARY" && GameRules.IsTwoHanded(bestC.Item))
+                    open.RemoveAll(o => o.Token == "SECONDARY");   // a two-hander takes both hands
+            }
+
+            // Show them in the normal slot order.
+            var order = GameRules.EquipSlots.Select((s, i) => (s.Slot, i)).ToDictionary(x => x.Slot, x => x.i);
+            return picks.OrderBy(p => order[p.Slot]).ToList();
+        }
     }
 }
