@@ -10,6 +10,7 @@
 <p>
     @Model.Count lines, @(Model.Count - unmatched) matched, @unmatched not found in the item database.
     <a class="btn btn-sm btn-primary ms-2" asp-action="Optimize" asp-route-character="@character">Optimize gear</a>
+    <a class="btn btn-sm btn-outline-primary ms-1" asp-action="Pet" asp-route-character="@character">Pet loadout</a>
 </p>
 
 <div class="table-responsive">

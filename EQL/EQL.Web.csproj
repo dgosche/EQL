@@ -7,12 +7,20 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <None Remove="App_Data\eql.db" />
+    <None Remove="App_Data\eql.db-shm" />
+    <None Remove="App_Data\eql.db-wal" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Folder Include="App_Data\" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- EF Core 9 runs on .NET 10 and matches the MySQL provider (Pomelo 9.0.x) for later. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.*" />
+    <!-- MySQL provider. Pomelo has no EF Core 10 build yet, which is why EF Core stays on 9.0.x. -->
+    <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" Version="9.0.0" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,43 @@
+@model EQL.Controllers.OptimizeViewModel
+@using EQL.Services
+@if (Model.Pet is { SlotCount: > 0 } pet)
+{
+    <h2 class="h4 mt-4">Pet loadout (@pet.SlotCount slots)</h2>
+    <p class="small text-muted">
+        Pet slots: 4 base, plus Magician/Beastlord +3, Necromancer +2, Enchanter/Druid/Shaman +1, Shadow Knight +0.
+        The pet can wear what its own classes or yours can use, one item per slot like a player.
+        "From your inventory" only uses items not already in the character's best owned gear above.
+        Pets ignore Charisma and weapon delay: weapons are valued by damage/delay ratio, and two-handers count 1.5× (42.5 vs 28).
+        In game, if a pet has two items for the same slot it wears the one with higher AC, so give it only the items listed.
+    </p>
+    <div class="row">
+        @foreach (var (title, list) in new[] { ("From your inventory", pet.Owned), ("Best obtainable", pet.Best) })
+        {
+            <div class="col-lg-6">
+                <h3 class="h6">@title</h3>
+                <table class="table table-sm align-middle">
+                    <thead><tr><th>Slot</th><th>Item</th><th class="text-end">Score</th></tr></thead>
+                    <tbody>
+                    @if (list.Count == 0)
+                    {
+                        <tr><td colspan="3" class="text-muted">Nothing usable.</td></tr>
+                    }
+                    @foreach (var p in list)
+                    {
+                        <tr>
+                            <td>@p.Slot</td>
+                            <td>
+                                <a asp-controller="Items" asp-action="Details" asp-route-id="@p.Item.Id">@p.Item.Name</a>
+                                @if (p.Tier > 0) { <span class="badge bg-secondary">+@p.Tier</span> }
+                            </td>
+                            <td class="text-end">@p.Score.ToString("0")</td>
+                        </tr>
+                    }
+                    </tbody>
+                    <tfoot><tr class="fw-bold"><td>Total</td><td></td><td class="text-end">@list.Sum(p => p.Score).ToString("0")</td></tr></tfoot>
+                </table>
+            </div>
+        }
+    </div>
+}
+
