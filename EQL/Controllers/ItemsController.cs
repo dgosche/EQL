@@ -10,15 +10,17 @@ namespace EQL.Controllers
     {
         private readonly EqlDbContext _db;
         private readonly ItemCsvImporter _importer;
+        private readonly EffectCatalog _effects;
 
-        public ItemsController(EqlDbContext db, ItemCsvImporter importer)
+        public ItemsController(EqlDbContext db, ItemCsvImporter importer, EffectCatalog effects)
         {
             _db = db;
             _importer = importer;
+            _effects = effects;
         }
 
         // GET /Items?q=earring&slot=EAR&page=1
-        public async Task<IActionResult> Index(string? q, string? slot, int page = 1)
+        public async Task<IActionResult> Index(string? q, string? slot, string? focus, int page = 1)
         {
             const int pageSize = 50;
             var query = _db.Items.AsNoTracking();
@@ -26,6 +28,12 @@ namespace EQL.Controllers
             {
                 var nq = Item.Normalize(q);
                 query = query.Where(i => i.NormalizedName.Contains(nq));
+            }
+            if (!string.IsNullOrWhiteSpace(focus))
+            {
+                // "damage" finds Improved Damage I/II/III; "resonance" finds the bard instrument foci
+                var f = focus.Trim().ToUpperInvariant();
+                query = query.Where(i => i.Focus != null && i.Focus.ToUpper().Contains(f));
             }
             if (!string.IsNullOrWhiteSpace(slot))
             {
@@ -36,6 +44,7 @@ namespace EQL.Controllers
             ViewBag.Total = await query.CountAsync();
             ViewBag.Q = q;
             ViewBag.Slot = slot;
+            ViewBag.Focus = focus;
             ViewBag.Page = Math.Max(1, page);
             ViewBag.PageSize = pageSize;
             ViewBag.ItemCount = await _db.Items.CountAsync();
@@ -56,7 +65,30 @@ namespace EQL.Controllers
         public async Task<IActionResult> Import()
         {
             ViewBag.ItemCount = await _db.Items.CountAsync();
+            ViewBag.EffectCount = _effects.Count;
             return View();
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        [RequestSizeLimit(50_000_000)]
+        public async Task<IActionResult> ImportEffects(IFormFile? file)
+        {
+            if (file is null || file.Length == 0)
+            {
+                TempData["Error"] = "Choose the effects.csv file made by \"EQL.Console effects\".";
+                return RedirectToAction(nameof(Import));
+            }
+            try
+            {
+                await using var stream = file.OpenReadStream();
+                int count = await _effects.SaveAsync(stream);
+                TempData["Message"] = $"Loaded {count:N0} effects from {file.FileName}.";
+            }
+            catch (Exception ex)
+            {
+                TempData["Error"] = "Effects import failed: " + ex.Message;
+            }
+            return RedirectToAction(nameof(Import));
         }
 
         [HttpPost, ValidateAntiForgeryToken]

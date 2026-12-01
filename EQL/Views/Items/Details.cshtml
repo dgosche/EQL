@@ -16,7 +16,15 @@
 <p>
     <strong>Slot:</strong> @Model.Slot &nbsp; <strong>Class:</strong> @Model.Class &nbsp; <strong>Race:</strong> @Model.Race
     @if (!string.IsNullOrEmpty(Model.Flags)) { <br /><span class="text-muted">@Model.Flags</span> }
-    @if (!string.IsNullOrEmpty(Model.Effect)) { <br /><span><strong>Effect:</strong> @Model.Effect</span> }
+    @if (!string.IsNullOrEmpty(Model.Proc)) { <br /><span><strong>Proc:</strong> @Model.Proc</span> }
+    @if (!string.IsNullOrEmpty(Model.Worn)) { <br /><span><strong>Worn:</strong> @Model.Worn</span> }
+    @if (!string.IsNullOrEmpty(Model.Click)) { <br /><span><strong>Click / cast:</strong> @Model.Click</span> }
+    @if (!string.IsNullOrEmpty(Model.Focus)) { <br /><span><strong>Focus:</strong> <span class="badge bg-info text-dark">@Model.Focus</span></span> }
+    @if (!string.IsNullOrEmpty(Model.Effect) && Model.Proc is null && Model.Worn is null && Model.Click is null)
+    {
+        @* Loaded from an older items.csv that didn't split effects by type *@
+        <br /><span><strong>Effect:</strong> @Model.Effect</span>
+    }
     @if (Model.Haste is not null) { <br /><span><strong>Haste:</strong> @(Model.Haste)%</span> }
     @if (Model.Weight is not null) { <br /><span><strong>Weight:</strong> @Model.Weight</span> }
 </p>

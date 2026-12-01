@@ -30,6 +30,7 @@ builder.Services.AddDbContext<EqlDbContext>(options =>
         options.UseSqlite(connectionString);
 });
 builder.Services.AddScoped<ItemCsvImporter>();
+builder.Services.AddSingleton<EffectCatalog>();   // effects.csv (what each proc/worn/click effect does)
 
 var app = builder.Build();
 
@@ -45,7 +46,9 @@ app.UseForwardedHeaders(new ForwardedHeadersOptions
 if (!useMySql) Directory.CreateDirectory(Path.Combine(app.Environment.ContentRootPath, "App_Data"));
 using (var scope = app.Services.CreateScope())
 {
-    scope.ServiceProvider.GetRequiredService<EqlDbContext>().Database.EnsureCreated();
+    var db = scope.ServiceProvider.GetRequiredService<EqlDbContext>();
+    db.Database.EnsureCreated();
+    SchemaUpgrade.Apply(db);   // adds newer columns (effects, focus) to an existing database
 }
 
 // Configure the HTTP request pipeline.

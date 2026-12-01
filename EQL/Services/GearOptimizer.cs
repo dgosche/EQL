@@ -27,7 +27,8 @@ namespace EQL.Services
             IEnumerable<(Item Item, int Tier, int Count)> owned,
             IEnumerable<Item> allItems,
             IReadOnlyCollection<string> classCodes,
-            IReadOnlyDictionary<string, double> weights)
+            IReadOnlyDictionary<string, double> weights,
+            FocusPreference? focus = null)
         {
             var usable = allItems.Where(i => GameRules.CanUseAny(i.Class, classCodes) && !GameRules.IsTemporary(i)).ToList();
 
@@ -44,8 +45,8 @@ namespace EQL.Services
                 .ToList();
             bestPool.ForEach(c => c.Tokens.Add(GameRules.AnyToken));
 
-            var ownedPicks = Assign(ownedPool, weights);
-            var bestPicks = Assign(bestPool, weights);
+            var ownedPicks = Assign(ownedPool, weights, focus);
+            var bestPicks = Assign(bestPool, weights, focus);
 
             var results = new List<SlotResult>();
             foreach (var (slot, token) in GameRules.EquipSlots)
@@ -56,21 +57,22 @@ namespace EQL.Services
                 results.Add(new SlotResult(
                     slot,
                     o,
-                    o is null ? null : GameRules.Score(o.Item, GameRules.MaxTier, weights, weapon),
+                    o is null ? null : GameRules.Score(o.Item, GameRules.MaxTier, weights, weapon, 0, focus),
                     b,
-                    b is null ? null : GameRules.Score(b.Item, GameRules.MaxTier, weights, weapon)));
+                    b is null ? null : GameRules.Score(b.Item, GameRules.MaxTier, weights, weapon, 0, focus)));
             }
             return results;
         }
 
         /// Greedy slot assignment. Handles two-handers (they take Primary and leave Secondary empty)
         /// and items that fit several slots. Not a perfect global optimum, but close for gear.
-        private static Dictionary<string, Pick> Assign(List<Candidate> pool, IReadOnlyDictionary<string, double> w)
+        private static Dictionary<string, Pick> Assign(List<Candidate> pool, IReadOnlyDictionary<string, double> w, FocusPreference? focus)
         {
             var picks = new Dictionary<string, Pick>();
             int haste = 0; // best haste equipped so far (haste doesn't stack)
 
-            double ScoreOf(Candidate c, bool weapon) => GameRules.Score(c.Item, c.Tier, w, weapon, haste);
+            var focusEquipped = new Dictionary<string, double>();   // best focus value per family so far (foci don't stack)
+            double ScoreOf(Candidate c, bool weapon) => GameRules.Score(c.Item, c.Tier, w, weapon, haste, focus, focusEquipped);
 
             Candidate? BestFor(string token, Func<Candidate, bool>? filter = null)
             {
@@ -87,6 +89,9 @@ namespace EQL.Services
                 c.Uses--;
                 picks[slot] = new Pick(c.Item, c.Tier, ScoreOf(c, weapon));
                 haste = Math.Max(haste, c.Item.Haste ?? 0);
+                if (focus is not null)
+                    foreach (var (family, value) in focus.FamilyValues(c.Item))
+                        focusEquipped[family] = Math.Max(focusEquipped.GetValueOrDefault(family), value);
             }
 
             // Weapons first: best 2H alone vs. best 1H primary + best secondary.
@@ -108,6 +113,12 @@ namespace EQL.Services
             {
                 Take("Primary", oneH, true);
                 if (off is not null && off.Uses > 0) Take("Secondary", off, true);
+            }
+            // No one-hander for the main hand (or nothing better): still use the off hand for a shield/off-hand item.
+            if (!picks.ContainsKey("Secondary") && !(picks.TryGetValue("Primary", out var main) && GameRules.IsTwoHanded(main.Item)))
+            {
+                var shield = BestFor("SECONDARY", c => !GameRules.IsTwoHanded(c.Item));
+                if (shield is not null) Take("Secondary", shield, true);
             }
 
             // Every other slot, scarcest first so multi-slot items aren't wasted.

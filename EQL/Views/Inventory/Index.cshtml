@@ -46,6 +46,7 @@
                     <a class="btn btn-sm btn-outline-secondary" asp-action="Details" asp-route-character="@c.Character">View</a>
                     <a class="btn btn-sm btn-primary" asp-action="Optimize" asp-route-character="@c.Character">Optimize</a>
                     <a class="btn btn-sm btn-outline-primary" asp-action="Pet" asp-route-character="@c.Character">Pet</a>
+                    <a class="btn btn-sm btn-outline-primary" asp-action="Exaltations" asp-route-character="@c.Character">Exaltations</a>
                     <form asp-action="Delete" method="post" class="d-inline">
                         <input type="hidden" name="character" value="@c.Character" />
                         <button class="btn btn-sm btn-outline-danger" type="submit">Remove</button>

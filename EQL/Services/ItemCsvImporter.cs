@@ -78,6 +78,10 @@ namespace EQL.Services
                     Skill = Cut(S(r, "skill"), 50),
                     Weight = D(r, "WT"),
                     Effect = Cut(S(r, "effect"), 500),
+                    Proc = Cut(S(r, "proc"), 500),
+                    Worn = Cut(S(r, "worn"), 500),
+                    Click = Cut(S(r, "click"), 500),
+                    Focus = Cut(S(r, "focus"), 500),
                     Flags = Cut(S(r, "flags"), 100),
                 });
             }
