@@ -1,0 +1,41 @@
+@model EQL.Controllers.OptimizeViewModel
+@using EQL.Services
+@if (GameRules.HasPet(Model.ClassCodes))
+{
+    <hr />
+    <h2 class="h6">Pet (@Model.Pet?.SlotCount pet inventory slots)</h2>
+    <div class="row g-2 align-items-end mb-2">
+        @for (int n = 0; n < 2; n++)
+        {
+            string current = n < Model.PetClasses.Count ? Model.PetClasses[n] : "";
+            <div class="col-sm-3">
+                <label class="form-label small mb-0" for="pet@(n)">@(n == 0 ? "Pet class" : "Pet second class")</label>
+                <select class="form-select form-select-sm" id="pet@(n)" name="petClasses">
+                    @if (n > 0) { <option value="" selected="@(current == "")">(none)</option> }
+                    @foreach (var (code, name) in GameRules.Classes)
+                    {
+                        <option value="@code" selected="@(code == current)">@name</option>
+                    }
+                </select>
+            </div>
+        }
+        <div class="col-sm-3">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="petDual" name="petDualWields" value="true" checked="@Model.PetDualWields" />
+                <input type="hidden" name="petDualWields" value="false" />
+                <label class="form-check-label small" for="petDual">Pet dual wields</label>
+            </div>
+        </div>
+        <div class="col-sm-3 small text-muted">Most pets are Warrior-based. A Magician water pet is Warrior/Rogue.</div>
+    </div>
+    <div class="row g-2">
+        @foreach (var key in GameRules.WeightKeys.Where(k => k != "Cha"))
+        {
+            <div class="col-4 col-md-2">
+                <label class="form-label small mb-0" for="pw_@key">Pet @key</label>
+                <input class="form-control form-control-sm" id="pw_@key" name="petWeights[@key]" type="number" step="0.1"
+                       value="@Model.PetWeights[key].ToString(System.Globalization.CultureInfo.InvariantCulture)" />
+            </div>
+        }
+    </div>
+}

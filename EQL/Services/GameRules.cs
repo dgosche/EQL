@@ -94,6 +94,51 @@ namespace EQL.Services
         /// Total upgrade XP needed to reach a tier: 0, 1, 3, 7, ... 1023 at +10.
         public static int XpForTier(int tier) => (1 << tier) - 1;
 
+        // ---------- pets (eqlwiki.com/Pet_Guide) ----------
+        // Pet inventory: 4 base slots plus a bonus for each pet class in the character's trio.
+        // The pet wears items its own class can use or that you can use, with the same slot limits
+        // as a player (one chest, two ears, ...). Pets get every stat except Charisma, and weapon
+        // delay is ignored: melee damage comes from the weapon's damage/delay ratio
+        // (x28 for one-handers, x42.5 for two-handers).
+
+        public const int PetBaseSlots = 4;
+
+        public static readonly Dictionary<string, int> PetSlotBonus = new()
+        {
+            ["MAG"] = 3, ["BST"] = 3, ["NEC"] = 2, ["ENC"] = 1, ["DRU"] = 1, ["SHM"] = 1, ["SHD"] = 0,
+        };
+
+        public static bool HasPet(IEnumerable<string> classCodes) => classCodes.Any(PetSlotBonus.ContainsKey);
+
+        public static int PetSlotCount(IEnumerable<string> classCodes) =>
+            HasPet(classCodes) ? PetBaseSlots + classCodes.Distinct().Sum(c => PetSlotBonus.GetValueOrDefault(c)) : 0;
+
+        /// Default pet stat weights: pets are warrior-based, so melee and tanking stats; no CHA, little mana.
+        public static Dictionary<string, double> DefaultPetWeights()
+        {
+            var w = WeightKeys.ToDictionary(k => k, _ => 0.0);
+            w["AC"] = 1.5; w["HP"] = 1; w["Str"] = 1; w["Dex"] = 1; w["Sta"] = 1; w["Agi"] = 0.8;
+            w["Haste"] = 3; w["WeaponRatio"] = 30;
+            foreach (var k in new[] { "SvMagic","SvFire","SvCold","SvPoison","SvDisease" }) w[k] = 0.2;
+            return w;
+        }
+
+        /// Score of an item on a pet. Like Score, but CHA never counts and weapons are valued by
+        /// ratio x type modifier (delay itself doesn't matter to pets).
+        public static double PetScore(Item i, int tier, IReadOnlyDictionary<string, double> w, bool weaponSlot, int hasteFloor = 0)
+        {
+            // Score() with weaponSlot=false leaves out weapon damage; then take Charisma back out.
+            double s = Score(i, tier, w, false, hasteFloor)
+                     - (w.TryGetValue("Cha", out var wc) ? wc : 0) * StatAtTier(i.Cha, tier);
+            if (weaponSlot && i.Dmg is > 0 && i.Delay is > 0)
+            {
+                double typeModifier = IsTwoHanded(i) ? 42.5 : 28.0;
+                double ratio = (double)DamageAtTier(i.Dmg, tier) / i.Delay.Value;
+                s += (w.TryGetValue("WeaponRatio", out var wr) ? wr : 0) * ratio * typeModifier / 2.8; // /2.8 keeps 1H on the same scale as players
+            }
+            return s;
+        }
+
         // ---------- stat weights ----------
 
         public static readonly string[] WeightKeys =
