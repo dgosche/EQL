@@ -1,6 +1,7 @@
 @{
     ViewData["Title"] = "Load items";
     int count = ViewBag.ItemCount;
+    int effectCount = ViewBag.EffectCount;
 }
 <h1>Load items</h1>
 <partial name="_Messages" />
@@ -19,4 +20,19 @@
         <input class="form-control" type="file" id="file" name="file" accept=".csv" required />
     </div>
     <button class="btn btn-primary" type="submit">Load into database</button>
+</form>
+
+<h2 class="h4 mt-4">Load effects</h2>
+<p>
+    Upload the <code>effects.csv</code> made by <code>dotnet run -- effects</code> in <strong>EQL.Console</strong>
+    (run it after making items.csv). It says what each proc, worn and click effect does
+    (e.g. "+10 ATK", "150 damage"), so the optimizer can plan exaltations. Loading replaces the previous file.
+</p>
+<p class="text-muted">Effects loaded now: @effectCount.ToString("N0")</p>
+<form asp-action="ImportEffects" method="post" enctype="multipart/form-data" class="card card-body" style="max-width: 36rem">
+    <div class="mb-3">
+        <label class="form-label" for="effectsFile">effects.csv</label>
+        <input class="form-control" type="file" id="effectsFile" name="file" accept=".csv" required />
+    </div>
+    <button class="btn btn-primary" type="submit">Load effects</button>
 </form>

@@ -1,0 +1,77 @@
+@model EQL.Controllers.OptimizeViewModel
+@using EQL.Services
+@{
+    var plans = new (string Title, string Note, ExaltationPlanner.Plan? Plan)[]
+    {
+        ("With what you own", "Your best owned gear at its current upgrade level, using exaltations from items in your inventory.", Model.OwnedPlan),
+        ("Best possible", "The best-obtainable gear at +" + GameRules.MaxTier + " (every slot unlocked), using exaltations from any item.", Model.BestPlan),
+    };
+    string KindLabel(string k) => ExaltationFinder.Kinds.First(x => x.Kind == k).Label;
+}
+
+<h2 class="h4 mt-4" id="exaltations">Exaltation plan</h2>
+<p class="small text-muted">
+    Which effect to put in each item's Focus (+1), Click (+2), Worn (+3) and Proc (+4) slot to gain the most, using your stat weights
+    (Atk and ProcDamage value worn attack bonuses and proc damage). An exaltation must share one of your classes with the item,
+    and the item's slot must be one the source item fits (Any slots take anything). Only the best focus of each kind counts, and the same
+    worn or click effect doesn't stack. Clicks count as half, since you have to keep them up. Procs are only suggested for weapons.
+    In the best-possible plan the same source item can appear more than once: you'd need one copy per exaltation.
+    <a asp-action="Exaltations" asp-route-character="@Model.Character">Browse all exaltations</a>.
+</p>
+
+@if (Model.OwnedPlan is { EffectsKnown: 0 })
+{
+    <div class="alert alert-warning small">
+        No effects.csv is loaded, so only focus exaltations can be valued. Run <code>dotnet run -- effects</code> in EQL.Console
+        and upload the file on <a asp-controller="Items" asp-action="Import">Items → Load items</a>.
+    </div>
+}
+
+<div class="row">
+@foreach (var (title, note, plan) in plans)
+{
+    <div class="col-xl-6">
+        <h3 class="h6 mb-0">@title</h3>
+        <p class="small text-muted mb-1">@note</p>
+        @if (plan is null || plan.Rows.Count == 0)
+        {
+            <p class="small text-muted">No improvements found.</p>
+        }
+        else
+        {
+            <table class="table table-sm align-middle small">
+                <thead><tr><th>Slot / item</th><th>Exaltation</th><th>Take it from</th><th class="text-end">Gain</th></tr></thead>
+                <tbody>
+                @foreach (var r in plan.Rows)
+                {
+                    <tr class="@(r.Locked ? "text-muted" : "")">
+                        <td>
+                            <strong>@r.Slot</strong>: <a asp-controller="Items" asp-action="Details" asp-route-id="@r.Item.Id">@r.Item.Name</a>
+                            @if (r.ItemTier > 0) { <span class="badge bg-secondary">+@r.ItemTier</span> }
+                        </td>
+                        <td>
+                            <span class="badge bg-light text-dark border">@KindLabel(r.Kind)</span>
+                            @r.New.Name <span class="text-muted">(@r.New.Summary)</span>
+                            @if (r.CurrentName is not null) { <div class="text-muted">replaces @r.CurrentName</div> }
+                            @if (r.Locked) { <div class="text-warning-emphasis">upgrade this item to +@r.RequiredTier to unlock the slot</div> }
+                        </td>
+                        <td>
+                            <a asp-controller="Items" asp-action="Details" asp-route-id="@r.New.Source.Id">@r.New.Source.Name</a>
+                            @if (r.New.Owned)
+                            {
+                                <span class="badge bg-primary">owned@(r.New.SourceTier > 0 ? " +" + r.New.SourceTier : "")</span>
+                                @if (r.New.SourceTier < r.RequiredTier) { <div class="text-muted">upgrade it to +@r.RequiredTier to extract</div> }
+                            }
+                        </td>
+                        <td class="text-end">+@r.Gain.ToString("0")</td>
+                    </tr>
+                }
+                </tbody>
+                <tfoot>
+                    <tr class="fw-bold"><td colspan="3">Total gain</td><td class="text-end">+@plan.TotalGain.ToString("0")</td></tr>
+                </tfoot>
+            </table>
+        }
+    </div>
+}
+</div>

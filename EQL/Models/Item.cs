@@ -40,7 +40,13 @@ namespace EQL.Models
         public int? Delay { get; set; }
         [MaxLength(50)] public string? Skill { get; set; }
         public double? Weight { get; set; }
-        [MaxLength(500)] public string? Effect { get; set; }
+        [MaxLength(500)] public string? Effect { get; set; }     // every effect, "; "-separated
+
+        // Effects by type, and focus effects (e.g. "Improved Damage I", "Wind Resonance 14").
+        [MaxLength(500)] public string? Proc { get; set; }
+        [MaxLength(500)] public string? Worn { get; set; }
+        [MaxLength(500)] public string? Click { get; set; }
+        [MaxLength(500)] public string? Focus { get; set; }
         [MaxLength(100)] public string? Flags { get; set; }
 
         public static string Normalize(string name) => name.Trim().ToUpperInvariant();

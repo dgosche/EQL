@@ -145,6 +145,7 @@ namespace EQL.Services
         {
             "AC","HP","Mana","End","Str","Sta","Agi","Dex","Wis","Int","Cha",
             "SvMagic","SvFire","SvCold","SvPoison","SvDisease","Haste","WeaponRatio",
+            "Atk","ProcDamage",   // used when valuing worn / click / proc effects (exaltations)
         };
 
         public static Dictionary<string, double> DefaultWeights(string classCode)
@@ -156,22 +157,24 @@ namespace EQL.Services
             switch (classCode)
             {
                 case "WAR": case "PAL": case "SHD":
-                    Set(("AC",2), ("HP",1), ("Sta",1), ("Str",0.5), ("Agi",0.5), ("Dex",0.3), ("Haste",3), ("WeaponRatio",20));
+                    Set(("AC",2), ("HP",1), ("Sta",1), ("Str",0.5), ("Agi",0.5), ("Dex",0.3), ("Haste",3), ("WeaponRatio",20),
+                        ("Atk",0.5), ("ProcDamage",0.3));
                     Resists(0.3);
                     if (classCode != "WAR") Set(("Mana",0.3), ("Wis", classCode == "PAL" ? 0.5 : 0), ("Int", classCode == "SHD" ? 0.5 : 0));
                     break;
                 case "MNK": case "ROG": case "RNG": case "BER": case "BST": case "BRD":
-                    Set(("AC",0.5), ("HP",0.7), ("Str",1), ("Dex",1), ("Agi",0.7), ("Sta",0.5), ("Haste",3), ("WeaponRatio",30));
+                    Set(("AC",0.5), ("HP",0.7), ("Str",1), ("Dex",1), ("Agi",0.7), ("Sta",0.5), ("Haste",3), ("WeaponRatio",30),
+                        ("Atk",1), ("ProcDamage",0.5));
                     Resists(0.2);
                     if (classCode is "RNG" or "BST") Set(("Mana",0.3), ("Wis",0.5));
                     if (classCode == "BRD") Set(("Mana",0.3), ("Cha",0.8));
                     break;
                 case "CLR": case "DRU": case "SHM":
-                    Set(("Wis",1.5), ("Mana",1), ("HP",0.5), ("AC",0.3), ("Sta",0.3));
+                    Set(("Wis",1.5), ("Mana",1), ("HP",0.5), ("AC",0.3), ("Sta",0.3), ("ProcDamage",0.05));
                     Resists(0.2);
                     break;
                 default: // NEC WIZ MAG ENC
-                    Set(("Int",1.5), ("Mana",1), ("HP",0.4), ("AC",0.2), ("Sta",0.2));
+                    Set(("Int",1.5), ("Mana",1), ("HP",0.4), ("AC",0.2), ("Sta",0.2), ("ProcDamage",0.05));
                     Resists(0.2);
                     if (classCode == "ENC") Set(("Cha",0.5));
                     break;
@@ -192,7 +195,8 @@ namespace EQL.Services
 
         /// Weighted score of an item at a given tier. Haste doesn't stack in game (only the highest
         /// counts), so pass the best haste already equipped as hasteFloor to score only the improvement.
-        public static double Score(Item i, int tier, IReadOnlyDictionary<string, double> w, bool weaponSlot, int hasteFloor = 0)
+        public static double Score(Item i, int tier, IReadOnlyDictionary<string, double> w, bool weaponSlot, int hasteFloor = 0,
+                                   FocusPreference? focus = null, IReadOnlyDictionary<string, double>? focusEquipped = null)
         {
             double W(string k) => w.TryGetValue(k, out var v) ? v : 0;
             double s =
@@ -209,7 +213,54 @@ namespace EQL.Services
 
             if (weaponSlot && i.Dmg is > 0 && i.Delay is > 0)
                 s += W("WeaponRatio") * 10.0 * DamageAtTier(i.Dmg, tier) / i.Delay.Value;
+            if (focus is not null) s += focus.BonusFor(i, focusEquipped);
             return s;
         }
     }
+
+    /// How the optimizer values focus effects. By default every focus that helps the character's
+    /// classes counts (see FocusCatalog); "Only" narrows it to the families or names you list.
+    /// Only the best focus of each family counts, as in game.
+    public class FocusPreference
+    {
+        public List<string> Classes { get; init; } = new();
+
+        /// Optional: only count foci whose family or name contains one of these (e.g. "Spell Damage", "Healing").
+        public List<string> Only { get; init; } = new();
+
+        /// Score for a full-strength focus that your classes are built around (level-60 focus = 1.0).
+        public double Bonus { get; init; } = 50;
+
+        public static FocusPreference? ForClasses(IEnumerable<string> classCodes, string? only, double? bonus)
+        {
+            double b = bonus ?? 50;
+            if (b <= 0) return null;   // bonus 0 turns focus scoring off
+            var terms = (only ?? "").Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries)
+                                    .Select(t => t.Trim()).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            return new FocusPreference { Classes = classCodes.ToList(), Only = terms, Bonus = b };
+        }
+
+        /// Value of one focus for these classes (0 if it doesn't help them or isn't in "Only").
+        public double ValueOf(FocusCatalog.FocusInfo f)
+        {
+            if (Only.Count > 0 && !Only.Any(t => f.Family.Key.Contains(t, StringComparison.OrdinalIgnoreCase)
+                                              || f.Name.Contains(t, StringComparison.OrdinalIgnoreCase)))
+                return 0;
+            return Bonus * FocusCatalog.ClassWeight(f.Family, Classes) * f.Strength;
+        }
+
+        /// Best value per family on one item.
+        public Dictionary<string, double> FamilyValues(Item i) =>
+            FocusCatalog.OnItem(i.Focus)
+                .Select(f => (f.Family.Key, Value: ValueOf(f)))
+                .Where(x => x.Value > 0)
+                .GroupBy(x => x.Key)
+                .ToDictionary(g => g.Key, g => g.Max(x => x.Value));
+
+        /// What an item's foci add, given the best focus value already equipped in each family.
+        public double BonusFor(Item i, IReadOnlyDictionary<string, double>? equipped = null) =>
+            FamilyValues(i).Sum(kv => Math.Max(0, kv.Value - (equipped is not null && equipped.TryGetValue(kv.Key, out var have) ? have : 0)));
+    }
 }
+
+

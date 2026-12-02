@@ -10,7 +10,12 @@ namespace EQL.Controllers
     public class InventoryController : Controller
     {
         private readonly EqlDbContext _db;
-        public InventoryController(EqlDbContext db) => _db = db;
+        private readonly EffectCatalog _effects;
+        public InventoryController(EqlDbContext db, EffectCatalog effects)
+        {
+            _db = db;
+            _effects = effects;
+        }
 
         // GET /Inventory — characters loaded so far, plus the upload form
         public async Task<IActionResult> Index()
@@ -76,19 +81,20 @@ namespace EQL.Controllers
         // GET/POST /Inventory/Optimize?character=Beolen&classCodes=SHD&classCodes=SHM&classCodes=MNK
         [HttpGet, HttpPost]
         public async Task<IActionResult> Optimize(string character, string[]? classCodes, Dictionary<string, double>? weights,
-            string[]? petClasses, bool? petDualWields, Dictionary<string, double>? petWeights)
-            => View(await BuildOptimizeAsync(character, classCodes, weights, petClasses, petDualWields, petWeights));
+            string[]? petClasses, bool? petDualWields, Dictionary<string, double>? petWeights,
+            string? focusWanted = null, double? focusBonus = null)
+            => View(await BuildOptimizeAsync(character, classCodes, weights, petClasses, petDualWields, petWeights, focusWanted, focusBonus));
 
         // GET/POST /Inventory/Pet?character=Beolen — the pet's best loadout on its own page
         [HttpGet, HttpPost]
         public async Task<IActionResult> Pet(string character, string[]? classCodes, Dictionary<string, double>? weights,
-            string[]? petClasses, bool? petDualWields, Dictionary<string, double>? petWeights)
-            => View(await BuildOptimizeAsync(character, classCodes, weights, petClasses, petDualWields, petWeights));
+            string[]? petClasses, bool? petDualWields, Dictionary<string, double>? petWeights,
+            string? focusWanted = null, double? focusBonus = null)
+            => View(await BuildOptimizeAsync(character, classCodes, weights, petClasses, petDualWields, petWeights, focusWanted, focusBonus));
 
-        private async Task<OptimizeViewModel> BuildOptimizeAsync(string character, string[]? classCodes, Dictionary<string, double>? weights,
-            string[]? petClasses, bool? petDualWields, Dictionary<string, double>? petWeights)
+        /// Up to three classes. If none were sent, use the ones last chosen for this character (cookie).
+        private List<string> ResolveClasses(string? character, string[]? classCodes)
         {
-            // Up to three classes. If none were sent, use the ones last chosen for this character (cookie).
             var cookieName = "eql-classes-" + Uri.EscapeDataString(character ?? "");
             var classes = (classCodes ?? Array.Empty<string>())
                 .Where(c => !string.IsNullOrWhiteSpace(c))
@@ -101,6 +107,45 @@ namespace EQL.Controllers
             if (classes.Count == 0) classes.Add("WAR");
             Response.Cookies.Append(cookieName, string.Join(",", classes),
                 new CookieOptions { Expires = DateTimeOffset.UtcNow.AddYears(1), IsEssential = true, HttpOnly = true });
+            return classes;
+        }
+
+        // GET /Inventory/Exaltations?character=Beolen&kind=focus
+        // Every focus / click / worn / proc effect that can be moved onto gear this trio wears.
+        [HttpGet]
+        public async Task<IActionResult> Exaltations(string character, string[]? classCodes, string? kind, string? q, bool ownedOnly = false)
+        {
+            var classes = ResolveClasses(character, classCodes);
+            kind = (kind ?? "focus").ToLowerInvariant();
+
+            var gear = await _db.Items.AsNoTracking()
+                .Where(i => i.Slot != null && i.Slot != "" && (i.Effect != null || i.Focus != null))
+                .ToListAsync();
+            var owned = (await _db.InventoryEntries.AsNoTracking()
+                    .Where(e => e.Character == character && e.ItemId != null)
+                    .Select(e => new { ItemId = e.ItemId!.Value, e.Tier })
+                    .ToListAsync())
+                .GroupBy(x => x.ItemId)
+                .ToDictionary(g => g.Key, g => g.Max(x => x.Tier));
+
+            var vm = new ExaltationsViewModel
+            {
+                Character = character,
+                ClassCodes = classes,
+                Kind = kind,
+                Query = q,
+                OwnedOnly = ownedOnly,
+                Rows = ExaltationFinder.Find(gear, classes, owned, kind, q, ownedOnly, out var skipped),
+                SkippedFoci = skipped,
+            };
+            return View(vm);
+        }
+
+        private async Task<OptimizeViewModel> BuildOptimizeAsync(string character, string[]? classCodes, Dictionary<string, double>? weights,
+            string[]? petClasses, bool? petDualWields, Dictionary<string, double>? petWeights,
+            string? focusWanted = null, double? focusBonus = null)
+        {
+            var classes = ResolveClasses(character, classCodes);
 
             var w = GameRules.DefaultWeights(classes);
             // Use the posted weights unless a class was just changed (then load the combined defaults).
@@ -126,6 +171,24 @@ namespace EQL.Controllers
             Response.Cookies.Append(petCookie, string.Join(",", petCls) + "|" + (dual ? "1" : "0"),
                 new CookieOptions { Expires = DateTimeOffset.UtcNow.AddYears(1), IsEssential = true, HttpOnly = true });
 
+            // Focus effects to favor (remembered per character). Sent empty = cleared.
+            var focusCookie = "eql-focus-" + Uri.EscapeDataString(character ?? "");
+            // An empty box arrives as null; treat a submitted-but-empty box as "no foci", not "use the saved ones".
+            if (HttpMethods.IsPost(Request.Method) && Request.HasFormContentType && Request.Form.ContainsKey("focusWanted"))
+                focusWanted ??= "";
+            if (focusWanted is null && Request.Cookies.TryGetValue(focusCookie, out var savedFocus))
+            {
+                var parts = savedFocus.Split('|');
+                focusWanted = parts[0];
+                if (focusBonus is null && parts.Length > 1 &&
+                    double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var fb))
+                    focusBonus = fb;
+            }
+            var focus = FocusPreference.ForClasses(classes, focusWanted, focusBonus);
+            Response.Cookies.Append(focusCookie,
+                (focusWanted ?? "").Replace("|", " ") + "|" + (focusBonus ?? 50).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                new CookieOptions { Expires = DateTimeOffset.UtcNow.AddYears(1), IsEssential = true, HttpOnly = true });
+
             var pw = GameRules.DefaultPetWeights();
             if (HttpMethods.IsPost(Request.Method) && petWeights is not null && !resetWeights)
                 foreach (var kv in petWeights.Where(kv => pw.ContainsKey(kv.Key))) pw[kv.Key] = kv.Value;
@@ -141,7 +204,9 @@ namespace EQL.Controllers
             var gear = await _db.Items.AsNoTracking().Where(i => i.Slot != null && i.Slot != "").ToListAsync();
 
             var ownedList = ownedGroups.ToList();
-            var results = GearOptimizer.Build(ownedList, gear, classes, w);
+            var results = GearOptimizer.Build(ownedList, gear, classes, w, focus);
+            var ownedTiers = ownedList.GroupBy(o => o.Item.Id).ToDictionary(g => g.Key, g => g.Max(o => o.Tier));
+            var ownedCounts = ownedList.GroupBy(o => o.Item.Id).ToDictionary(g => g.Key, g => g.Sum(o => Math.Max(1, o.Count)));
             var vm = new OptimizeViewModel
             {
                 Character = character ?? "",
@@ -151,13 +216,28 @@ namespace EQL.Controllers
                 PetClasses = petCls,
                 PetDualWields = dual,
                 PetWeights = pw,
+                FocusWanted = focusWanted ?? "",
+                FocusBonus = focusBonus ?? 50,
                 Pet = GearOptimizer.BuildPet(ownedList, gear, classes, petCls, pw, dual, results),
+                OwnedPlan = ExaltationPlanner.Build(results, true, gear, ownedTiers, ownedCounts, classes, w, focus, _effects, ownedSourcesOnly: true),
+                BestPlan = ExaltationPlanner.Build(results, false, gear, ownedTiers, ownedCounts, classes, w, focus, _effects, ownedSourcesOnly: false),
             };
             return vm;
         }
     }
 
     public record CharacterSummary(string Character, int Lines, int Matched);
+
+    public class ExaltationsViewModel
+    {
+        public string Character { get; set; } = "";
+        public List<string> ClassCodes { get; set; } = new();
+        public string Kind { get; set; } = "focus";
+        public string? Query { get; set; }
+        public bool OwnedOnly { get; set; }
+        public List<ExaltationFinder.Row> Rows { get; set; } = new();
+        public List<string> SkippedFoci { get; set; } = new();   // foci that don't help these classes
+    }
 
     public class OptimizeViewModel
     {
@@ -169,5 +249,9 @@ namespace EQL.Controllers
         public bool PetDualWields { get; set; } = true;
         public Dictionary<string, double> PetWeights { get; set; } = new();
         public GearOptimizer.PetResult? Pet { get; set; }
+        public string FocusWanted { get; set; } = "";
+        public ExaltationPlanner.Plan? OwnedPlan { get; set; }
+        public ExaltationPlanner.Plan? BestPlan { get; set; }
+        public double FocusBonus { get; set; } = 50;
     }
 }

@@ -1,0 +1,128 @@
+@model EQL.Controllers.ExaltationsViewModel
+@using EQL.Services
+@{
+    ViewData["Title"] = "Exaltations for " + Model.Character;
+    var kindInfo = ExaltationFinder.Kinds.First(k => k.Kind == Model.Kind);
+}
+<h1>Exaltations for @Model.Character</h1>
+<p class="text-muted">
+    @string.Join(" / ", Model.ClassCodes.Select(GameRules.ClassName))
+    <a class="btn btn-sm btn-outline-secondary ms-2" asp-action="Optimize" asp-route-character="@Model.Character">Character gear</a>
+</p>
+
+<p class="small">
+    An exaltation moves an effect from one item to another. It keeps the source item's class limits, so this list only shows
+    effects from items at least one of your classes can wear. Slots unlock with the receiving item's upgrade level:
+    <strong>Focus +1, Click +2, Worn +3, Proc +4</strong>. Moving an exaltation onto an item narrows that item to the classes
+    both can use, and an effect from a two-hander makes the item Primary-only.
+</p>
+
+<ul class="nav nav-tabs mb-3">
+    @foreach (var (kind, label, tier) in ExaltationFinder.Kinds)
+    {
+        <li class="nav-item">
+            <a class="nav-link @(kind == Model.Kind ? "active" : "")" asp-action="Exaltations"
+               asp-route-character="@Model.Character" asp-route-kind="@kind" asp-route-q="@Model.Query" asp-route-ownedOnly="@Model.OwnedOnly">
+                @label <span class="text-muted small">(+@tier)</span>
+            </a>
+        </li>
+    }
+</ul>
+
+<form method="get" class="row g-2 align-items-center mb-3">
+    <input type="hidden" name="character" value="@Model.Character" />
+    <input type="hidden" name="kind" value="@Model.Kind" />
+    <div class="col-sm-5"><input class="form-control form-control-sm" name="q" value="@Model.Query" placeholder="Effect or item name contains…" /></div>
+    <div class="col-sm-3">
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="ownedOnly" name="ownedOnly" value="true" checked="@Model.OwnedOnly" />
+            <label class="form-check-label small" for="ownedOnly">Only ones I own a source item for</label>
+        </div>
+    </div>
+    <div class="col-sm-2"><button class="btn btn-sm btn-primary">Filter</button></div>
+</form>
+
+<p class="small text-muted">@Model.Rows.Count @kindInfo.Label.ToLower() effects your classes can use.</p>
+
+@if (Model.Kind == "focus")
+{
+    <p class="small text-muted">
+        Grouped by kind, strongest first. Only the best focus of each kind counts in game, so the <span class="badge bg-success">best</span>
+        one in each group is the one to aim for. "Fades after" is the spell level where it starts to weaken (5% per level above).
+        Value: 1 = full-strength focus for a class built around those spells, 0.5 = a class with only a few such spells.
+    </p>
+}
+
+<div class="table-responsive">
+<table class="table table-sm align-middle">
+    <thead>
+        <tr>
+            <th>Effect</th>
+            @if (Model.Kind == "focus")
+            {
+                <th>Kind</th><th>Helps</th><th class="text-end">Fades after</th><th class="text-end">Value</th>
+            }
+            else
+            {
+                <th>Details</th><th class="text-end">Level</th>
+            }
+            <th>Found on</th>
+        </tr>
+    </thead>
+    <tbody>
+    @{ string? lastFamily = null; }
+    @foreach (var r in Model.Rows)
+    {
+        @if (Model.Kind == "focus" && r.Family != lastFamily)
+        {
+            lastFamily = r.Family;
+            <tr class="table-light"><td colspan="6" class="fw-bold small">@(r.Family ?? "Other / unknown") <span class="text-muted fw-normal">— @r.Detail</span></td></tr>
+        }
+        <tr>
+            <td>
+                @r.Name
+                @if (r.BestInFamily) { <span class="badge bg-success">best</span> }
+                @if (r.TwoHandedOnly) { <span class="badge bg-warning text-dark" title="From a two-handed weapon: the receiving item becomes Primary-only">2H</span> }
+            </td>
+            @if (Model.Kind == "focus")
+            {
+                <td class="small">@r.Family</td>
+                <td class="small">@r.Helps</td>
+                <td class="text-end">@(r.Level > 0 ? r.Level.ToString() : "")</td>
+                <td class="text-end">@r.Value.ToString("0.##")</td>
+            }
+            else
+            {
+                <td class="small">@r.Detail</td>
+                <td class="text-end">@(r.Level > 0 ? r.Level.ToString() : "")</td>
+            }
+            <td class="small">
+                @foreach (var s in r.Sources.Take(6))
+                {
+                    <div>
+                        <a asp-controller="Items" asp-action="Details" asp-route-id="@s.Item.Id">@s.Item.Name</a>
+                        @if (s.Owned)
+                        {
+                            <span class="badge bg-primary">owned@(s.OwnedTier > 0 ? " +" + s.OwnedTier : "")</span>
+                            @if (s.OwnedTier < kindInfo.Tier) { <span class="text-muted">(upgrade to +@kindInfo.Tier to extract)</span> }
+                        }
+                        <span class="text-muted">@s.Item.Slot</span>
+                    </div>
+                }
+                @if (r.Sources.Count > 6) { <div class="text-muted">…and @(r.Sources.Count - 6) more</div> }
+            </td>
+        </tr>
+    }
+    </tbody>
+</table>
+</div>
+
+@if (Model.Kind == "focus" && Model.SkippedFoci.Count > 0)
+{
+    <details class="mb-3">
+        <summary class="small text-muted">@Model.SkippedFoci.Count foci left out because they don't help these classes</summary>
+        <p class="small text-muted mt-1">@string.Join(", ", Model.SkippedFoci)</p>
+    </details>
+}
+
+<a asp-action="Details" asp-route-character="@Model.Character">Back to inventory</a>

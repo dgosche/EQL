@@ -16,6 +16,8 @@
     {
         <input type="hidden" name="weights[@kv.Key]" value="@kv.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)" />
     }
+    <input type="hidden" name="focusWanted" value="@Model.FocusWanted" />
+    <input type="hidden" name="focusBonus" value="@Model.FocusBonus.ToString(System.Globalization.CultureInfo.InvariantCulture)" />
 
     <div class="row g-2 align-items-end mb-2">
         @for (int n = 0; n < 3; n++)
