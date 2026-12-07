@@ -45,6 +45,7 @@ namespace EQL.Services
             {
                 // The source item must be wearable by at least one class in the trio.
                 if (!GameRules.CanUseAny(item.Class, classes) || GameRules.IsTemporary(item)) continue;
+                if (!GameRules.IsAvailable(item) && !owned.ContainsKey(item.Id)) continue;   // not in EQ Legends yet
 
                 foreach (var effect in EffectsOfKind(item, kind))
                 {

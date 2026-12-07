@@ -14,6 +14,12 @@
 }
 <h1>@Model.Name</h1>
 <p>
+    @if (!string.IsNullOrEmpty(Model.Era))
+    {
+        <span class="badge @(GameRules.IsAvailable(Model) ? "bg-success" : "bg-warning text-dark")">
+            @Model.Era era@(GameRules.IsAvailable(Model) ? "" : " — not in EQ Legends yet")
+        </span><br />
+    }
     <strong>Slot:</strong> @Model.Slot &nbsp; <strong>Class:</strong> @Model.Class &nbsp; <strong>Race:</strong> @Model.Race
     @if (!string.IsNullOrEmpty(Model.Flags)) { <br /><span class="text-muted">@Model.Flags</span> }
     @if (!string.IsNullOrEmpty(Model.Proc)) { <br /><span><strong>Proc:</strong> @Model.Proc</span> }

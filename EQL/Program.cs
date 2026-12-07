@@ -30,7 +30,11 @@ builder.Services.AddDbContext<EqlDbContext>(options =>
         options.UseSqlite(connectionString);
 });
 builder.Services.AddScoped<ItemCsvImporter>();
-builder.Services.AddSingleton<EffectCatalog>();   // effects.csv (what each proc/worn/click effect does)
+builder.Services.AddSingleton<EffectCatalog>();
+// Eras to count as in the game even before items.csv is re-made, e.g. "kunark" (comma-separated).
+GameRules.AlsoAvailableEras = new HashSet<string>(
+    (builder.Configuration["AlsoAvailableEras"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+    StringComparer.OrdinalIgnoreCase);   // effects.csv (what each proc/worn/click effect does)
 
 var app = builder.Build();
 

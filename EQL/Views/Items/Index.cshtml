@@ -3,7 +3,7 @@
     ViewData["Title"] = "Items";
     int total = ViewBag.Total, pageNo = ViewBag.Page, pageSize = ViewBag.PageSize, itemCount = ViewBag.ItemCount;
     int pages = Math.Max(1, (total + pageSize - 1) / pageSize);
-    string? q = ViewBag.Q, slot = ViewBag.Slot, focus = ViewBag.Focus;
+    string? q = ViewBag.Q, slot = ViewBag.Slot, focus = ViewBag.Focus, avail = ViewBag.Avail;
 }
 <h1>Items</h1>
 <partial name="_Messages" />
@@ -27,6 +27,13 @@
             }
         </select>
     </div>
+    <div class="col-sm-3 col-md-2">
+        <select class="form-select" name="avail">
+            <option value="in" selected="@(avail == "in")">In EQ Legends</option>
+            <option value="out" selected="@(avail == "out")">Not in EQL yet</option>
+            <option value="all" selected="@(avail == "all")">All wiki items</option>
+        </select>
+    </div>
     <div class="col-sm-2"><button class="btn btn-primary w-100">Search</button></div>
 </form>
 
@@ -36,7 +43,7 @@
 <table class="table table-sm table-striped align-middle">
     <thead>
         <tr><th>Name</th><th>Slot</th><th>Class</th><th>AC</th><th>HP</th><th>Mana</th>
-            <th>STR</th><th>STA</th><th>AGI</th><th>DEX</th><th>WIS</th><th>INT</th><th>CHA</th><th>Dmg/Dly</th><th>Focus / effects</th></tr>
+            <th>STR</th><th>STA</th><th>AGI</th><th>DEX</th><th>WIS</th><th>INT</th><th>CHA</th><th>Dmg/Dly</th><th>Focus / effects</th><th>Era</th></tr>
     </thead>
     <tbody>
     @foreach (var i in Model)
@@ -53,6 +60,10 @@
                 @if (!string.IsNullOrEmpty(i.Worn)) { <span class="badge bg-success-subtle text-dark" title="@i.Worn">worn</span> }
                 @if (!string.IsNullOrEmpty(i.Click)) { <span class="badge bg-secondary-subtle text-dark" title="@i.Click">click</span> }
             </td>
+            <td class="small">
+                @i.Era
+                @if (!EQL.Services.GameRules.IsAvailable(i)) { <span class="badge bg-warning text-dark">not in EQL yet</span> }
+            </td>
         </tr>
     }
     </tbody>
@@ -62,11 +73,11 @@
 <nav>
     <ul class="pagination">
         <li class="page-item @(pageNo <= 1 ? "disabled" : "")">
-            <a class="page-link" asp-route-q="@q" asp-route-slot="@slot" asp-route-focus="@focus" asp-route-page="@(pageNo - 1)">Previous</a>
+            <a class="page-link" asp-route-q="@q" asp-route-slot="@slot" asp-route-focus="@focus" asp-route-avail="@avail" asp-route-page="@(pageNo - 1)">Previous</a>
         </li>
         <li class="page-item disabled"><span class="page-link">Page @pageNo of @pages</span></li>
         <li class="page-item @(pageNo >= pages ? "disabled" : "")">
-            <a class="page-link" asp-route-q="@q" asp-route-slot="@slot" asp-route-focus="@focus" asp-route-page="@(pageNo + 1)">Next</a>
+            <a class="page-link" asp-route-q="@q" asp-route-slot="@slot" asp-route-focus="@focus" asp-route-avail="@avail" asp-route-page="@(pageNo + 1)">Next</a>
         </li>
     </ul>
 </nav>

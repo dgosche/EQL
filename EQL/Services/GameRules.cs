@@ -67,6 +67,14 @@ namespace EQL.Services
         public static string ClassName(string code) =>
             Classes.FirstOrDefault(c => c.Code == code).Name ?? code;
 
+        /// Eras to treat as available even if the items.csv says otherwise, e.g. "kunark" on launch day
+        /// before the wiki is updated. Set from "AlsoAvailableEras" in appsettings.json.
+        public static HashSet<string> AlsoAvailableEras { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// Is this item in EverQuest Legends yet? Unknown counts as yes.
+        public static bool IsAvailable(Item i) =>
+            i.Available != false || (i.Era is not null && AlsoAvailableEras.Contains(i.Era));
+
         public static bool IsTwoHanded(Item i) => i.Skill?.StartsWith("2H", StringComparison.OrdinalIgnoreCase) == true;
         public static bool IsLore(Item i) => i.Flags?.Contains("LORE", StringComparison.OrdinalIgnoreCase) == true;
         public static bool IsTemporary(Item i) => i.Flags?.Contains("TEMPORARY", StringComparison.OrdinalIgnoreCase) == true;

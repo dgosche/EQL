@@ -47,6 +47,12 @@ namespace EQL.Models
         [MaxLength(500)] public string? Worn { get; set; }
         [MaxLength(500)] public string? Click { get; set; }
         [MaxLength(500)] public string? Focus { get; set; }
+
+        /// Era tag from the wiki: "classic", "kunark", "velious", ... (null if the page has none).
+        [MaxLength(30)] public string? Era { get; set; }
+
+        /// Whether that era is in EverQuest Legends yet (from the wiki's era list). Null = unknown, treated as available.
+        public bool? Available { get; set; }
         [MaxLength(100)] public string? Flags { get; set; }
 
         public static string Normalize(string name) => name.Trim().ToUpperInvariant();

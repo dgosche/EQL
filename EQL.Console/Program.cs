@@ -12,6 +12,9 @@
 //   - prop=revisions returns each page's wikitext in the same call
 //   - each item page uses {{Itempage ... |statsblock = ... |focus_effect = ...}}; the statsblock is plain text
 //     ("AC: 5", "STR: +4 DEX: +9", "Slot: EAR") which ParseStats turns into fields
+//   - each item's era ({{Classic Era}}, {{Kunark Era}}, {{Velious Era}}, ...) goes in the era column, and
+//     "available" says whether that era is in EverQuest Legends yet. That comes from the wiki's own
+//     Template:PageEra, which marks each era "in" or "out" of the game, so re-running picks up new expansions.
 //   - effects are split by type into proc / worn / click columns, and focus effects
 //     (e.g. "Improved Damage I", "Wind Resonance 14") go in the focus column
 //   - follows the API "continue" token until the category is exhausted
@@ -42,7 +45,7 @@ string[] columns =
     "name","slot","class","race","size","AC","HP","MANA","END",
     "STR","STA","AGI","DEX","WIS","INT","CHA",
     "SV MAGIC","SV FIRE","SV COLD","SV POISON","SV DISEASE",
-    "Haste","DMG","delay","skill","WT","effect","proc","worn","click","focus","flags"
+    "Haste","DMG","delay","skill","WT","effect","proc","worn","click","focus","flags","era","available"
 };
 
 using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
@@ -50,6 +53,9 @@ http.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
 
 await using var writer = new StreamWriter(outFile, false, new UTF8Encoding(false));
 await writer.WriteLineAsync(string.Join(",", columns.Select(Csv)));
+
+var eras = await LoadEraRules(http);
+Console.Error.WriteLine($"Eras in EverQuest Legends now: {string.Join(", ", eras.InGame.Where(kv => kv.Value).Select(kv => kv.Key))}");
 
 var cont = new Dictionary<string, string>();
 int count = 0;
@@ -87,6 +93,10 @@ do
             var item = ParseStats(block);
             item["name"] = page.GetProperty("title").GetString() ?? "";
             AddTemplateFocus(item, wt);
+            var era = FindEra(wt, eras.TemplateToEra);
+            item["era"] = era ?? "";
+            // No era tag on the page: assume it's in the game (most untagged pages are classic items).
+            item["available"] = era is null || eras.InGame.GetValueOrDefault(era) ? "1" : "0";
             await writer.WriteLineAsync(string.Join(",",
                 columns.Select(c => Csv(item.TryGetValue(c, out var v) ? v : ""))));
             count++;
@@ -104,6 +114,62 @@ do
 Console.Error.WriteLine($"\nWrote {count} items to {outFile}");
 
 // ---------------- helpers ----------------
+
+/// Reads the wiki's era rules: which template means which era (Template:Kunark Era -> "kunark"),
+/// and which eras are in EverQuest Legends now (Template:PageEra's "kunark = out" switch).
+static async Task<(Dictionary<string, string> TemplateToEra, Dictionary<string, bool> InGame)> LoadEraRules(HttpClient http)
+{
+    var templateToEra = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    var inGame = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
+    using (var doc = await ApiGet(http, new Dictionary<string, string>
+    {
+        ["action"] = "query", ["prop"] = "revisions", ["rvprop"] = "content", ["rvslots"] = "main",
+        ["titles"] = "Template:PageEra", ["format"] = "json", ["formatversion"] = "2",
+    }))
+    {
+        var wt = doc.RootElement.GetProperty("query").GetProperty("pages")[0]
+                    .GetProperty("revisions")[0].GetProperty("slots").GetProperty("main").GetProperty("content").GetString() ?? "";
+        foreach (Match m in Regex.Matches(wt, @"\|\s*([A-Za-z][A-Za-z ]*?)\s*=\s*(in|out)\b"))
+            inGame[m.Groups[1].Value.Trim()] = m.Groups[2].Value == "in";
+    }
+
+    // Every era template, following redirects (e.g. "EpicQuests Era" -> "Epics Era").
+    using (var doc = await ApiGet(http, new Dictionary<string, string>
+    {
+        ["action"] = "query", ["generator"] = "categorymembers", ["gcmtitle"] = "Category:Era_Templates",
+        ["gcmlimit"] = "100", ["prop"] = "revisions", ["rvprop"] = "content", ["rvslots"] = "main",
+        ["format"] = "json", ["formatversion"] = "2",
+    }))
+    {
+        var redirects = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var page in doc.RootElement.GetProperty("query").GetProperty("pages").EnumerateArray())
+        {
+            if (!page.TryGetProperty("revisions", out var revs)) continue;
+            var name = page.GetProperty("title").GetString()!.Replace("Template:", "");
+            var wt = revs[0].GetProperty("slots").GetProperty("main").GetProperty("content").GetString() ?? "";
+            var pe = Regex.Match(wt, @"\{\{\s*PageEra\s*\|\s*([^|}]+)");
+            if (pe.Success) templateToEra[name] = pe.Groups[1].Value.Trim().ToLowerInvariant();
+            var rd = Regex.Match(wt, @"#redirect\s*\[\[\s*Template:([^\]]+)\]\]", RegexOptions.IgnoreCase);
+            if (rd.Success) redirects[name] = rd.Groups[1].Value.Trim();
+        }
+        foreach (var (from, to) in redirects)
+            if (templateToEra.TryGetValue(to, out var key)) templateToEra[from] = key;
+    }
+    // "Kunark Era Inline", "Kunark Era Short", "Kunark Short" -> same era as "Kunark Era"
+    foreach (var (name, key) in templateToEra.ToList())
+        foreach (var suffix in new[] { " Inline", " Short" })
+            templateToEra.TryAdd(name + suffix, key);
+    return (templateToEra, inGame);
+}
+
+/// The first era template on an item page, e.g. "{{Kunark Era}}" -> "kunark". Null when there's none.
+static string? FindEra(string wikitext, Dictionary<string, string> templateToEra)
+{
+    foreach (Match m in Regex.Matches(wikitext, @"\{\{\s*([A-Za-z][A-Za-z ]*?)\s*\}\}"))
+        if (templateToEra.TryGetValue(m.Groups[1].Value.Trim(), out var era)) return era;
+    return null;
+}
 
 /// Reads items.csv, collects every proc / worn / click effect name, fetches each one's spell page,
 /// and writes effects.csv: name, spell_type, duration, description, slots (the effect rows, "; "-separated).

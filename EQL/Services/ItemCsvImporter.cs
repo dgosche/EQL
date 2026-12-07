@@ -82,6 +82,8 @@ namespace EQL.Services
                     Worn = Cut(S(r, "worn"), 500),
                     Click = Cut(S(r, "click"), 500),
                     Focus = Cut(S(r, "focus"), 500),
+                    Era = Cut(S(r, "era"), 30),
+                    Available = S(r, "available") switch { "1" => true, "0" => false, _ => null },
                     Flags = Cut(S(r, "flags"), 100),
                 });
             }

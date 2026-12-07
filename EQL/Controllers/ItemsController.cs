@@ -20,7 +20,7 @@ namespace EQL.Controllers
         }
 
         // GET /Items?q=earring&slot=EAR&page=1
-        public async Task<IActionResult> Index(string? q, string? slot, string? focus, int page = 1)
+        public async Task<IActionResult> Index(string? q, string? slot, string? focus, string? avail = "in", int page = 1)
         {
             const int pageSize = 50;
             var query = _db.Items.AsNoTracking();
@@ -29,6 +29,13 @@ namespace EQL.Controllers
                 var nq = Item.Normalize(q);
                 query = query.Where(i => i.NormalizedName.Contains(nq));
             }
+            // avail: "in" = in EverQuest Legends now (default), "out" = not yet, "all" = everything on the wiki
+            avail = (avail ?? "in").ToLowerInvariant();
+            var extra = GameRules.AlsoAvailableEras.ToList();
+            if (avail == "in")
+                query = query.Where(i => i.Available != false || (i.Era != null && extra.Contains(i.Era)));
+            else if (avail == "out")
+                query = query.Where(i => i.Available == false && !(i.Era != null && extra.Contains(i.Era)));
             if (!string.IsNullOrWhiteSpace(focus))
             {
                 // "damage" finds Improved Damage I/II/III; "resonance" finds the bard instrument foci
@@ -45,6 +52,7 @@ namespace EQL.Controllers
             ViewBag.Q = q;
             ViewBag.Slot = slot;
             ViewBag.Focus = focus;
+            ViewBag.Avail = avail;
             ViewBag.Page = Math.Max(1, page);
             ViewBag.PageSize = pageSize;
             ViewBag.ItemCount = await _db.Items.CountAsync();

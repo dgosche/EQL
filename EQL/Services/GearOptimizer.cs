@@ -30,7 +30,8 @@ namespace EQL.Services
             IReadOnlyDictionary<string, double> weights,
             FocusPreference? focus = null)
         {
-            var usable = allItems.Where(i => GameRules.CanUseAny(i.Class, classCodes) && !GameRules.IsTemporary(i)).ToList();
+            // "Best obtainable" only looks at items that are in EverQuest Legends now.
+            var usable = allItems.Where(i => GameRules.CanUseAny(i.Class, classCodes) && !GameRules.IsTemporary(i) && GameRules.IsAvailable(i)).ToList();
 
             var ownedPool = owned
                 .Where(o => GameRules.CanUseAny(o.Item.Class, classCodes))
@@ -180,7 +181,7 @@ namespace EQL.Services
                 .ToList();
 
             var bestPool = allItems
-                .Where(i => GameRules.CanUseAny(i.Class, canUse) && !GameRules.IsTemporary(i))
+                .Where(i => GameRules.CanUseAny(i.Class, canUse) && !GameRules.IsTemporary(i) && GameRules.IsAvailable(i))
                 .Select(i => new Candidate { Item = i, Tier = 0, Uses = GameRules.IsLore(i) ? 1 : 2, Tokens = GameRules.SlotTokens(i.Slot) })
                 .Where(c => c.Tokens.Count > 0)
                 .ToList();

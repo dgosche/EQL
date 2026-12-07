@@ -53,6 +53,7 @@ namespace EQL.Services
             {
                 if (!GameRules.CanUseAny(item.Class, classes) || GameRules.IsTemporary(item)) continue;
                 bool owned = ownedTiers.TryGetValue(item.Id, out var ownedTier);
+                if (!owned && !GameRules.IsAvailable(item)) continue;     // not in EQ Legends yet
                 if (ownedSourcesOnly)
                 {
                     if (!owned) continue;

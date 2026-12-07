@@ -7,17 +7,21 @@ namespace EQL.Data
     /// Reload items.csv afterwards to fill them in.
     public static class SchemaUpgrade
     {
-        private static readonly string[] NewItemTextColumns = { "Proc", "Worn", "Click", "Focus" };
+        // Column, SQLite type, MySQL type
+        private static readonly (string Name, string Sqlite, string MySql)[] NewItemColumns =
+        {
+            ("Proc", "TEXT", "varchar(500)"), ("Worn", "TEXT", "varchar(500)"),
+            ("Click", "TEXT", "varchar(500)"), ("Focus", "TEXT", "varchar(500)"),
+            ("Era", "TEXT", "varchar(30)"), ("Available", "INTEGER", "tinyint(1)"),
+        };
 
         public static void Apply(EqlDbContext db)
         {
             bool sqlite = db.Database.ProviderName?.Contains("Sqlite", StringComparison.OrdinalIgnoreCase) == true;
-            string type = sqlite ? "TEXT" : "varchar(500)";
-
-            foreach (var column in NewItemTextColumns)
+            foreach (var (column, sqliteType, mySqlType) in NewItemColumns)
             {
                 if (ColumnExists(db, "Items", column)) continue;
-                db.Database.ExecuteSqlRaw($"ALTER TABLE Items ADD COLUMN {column} {type} NULL");
+                db.Database.ExecuteSqlRaw($"ALTER TABLE Items ADD COLUMN {column} {(sqlite ? sqliteType : mySqlType)} NULL");
             }
         }
 
